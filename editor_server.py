@@ -64,6 +64,13 @@ AUTH_CACHE_TTL = 300  # secondes
 MAX_IMAGE_SIZE = 20 * 1024 * 1024  # 20 Mo
 IMAGE_PATH_RE = re.compile(r'^assets/[A-Za-z0-9_\-./]+\.(png|jpg|jpeg|webp)$', re.IGNORECASE)
 
+# Documents PDF publiés par le service RH (fiches de mission...). Un seul
+# niveau, noms simples : le fichier est exposé sous une URL publique fixe
+# (voir le vhost nginx), donc pas de sous-dossier ni de nom arbitraire.
+DOCUMENTS_DIR = BASE_DIR / 'documents'
+MAX_PDF_SIZE = 20 * 1024 * 1024  # 20 Mo
+PDF_PATH_RE = re.compile(r'^documents/[a-z0-9_\-]+\.pdf$')
+
 # Synchronisation git : chaque enregistrement est commité puis poussé sur
 # GitHub. Désactivée par défaut — en édition locale, les commits doivent rester
 # à la main de l'utilisateur. Le service systemd du VPS pose GIT_AUTO_SYNC=1.
@@ -141,7 +148,8 @@ def git_sync(paths, message):
 # Ressources exigeant l'accès « content » (éditeur de contenu principal)
 MAIN_EDITOR_PATHS = {'/editor.html', '/api/save', '/api/upload-image'}
 # Ressources exigeant l'accès « careers » (mini-éditeur RH, offres d'emploi)
-RH_EDITOR_PATHS = {'/career-admin.html', '/api/save-careers', '/api/upload-careers-image'}
+RH_EDITOR_PATHS = {'/career-admin.html', '/api/save-careers', '/api/upload-careers-image',
+                   '/api/upload-careers-pdf'}
 # Gestion des comptes et statistiques : réservées aux administrateurs.
 ADMIN_PATHS = {'/api/users/list', '/api/users/create', '/api/users/delete', '/api/stats'}
 # Accessibles à tout compte authentifié (profil courant, mot de passe personnel).
@@ -407,6 +415,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._save_careers()
         elif path == '/api/upload-careers-image':
             self._upload_image()
+        elif path == '/api/upload-careers-pdf':
+            self._upload_pdf()
         elif path == '/api/users/create':
             self._user_create()
         elif path == '/api/users/delete':
@@ -612,6 +622,36 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with open(dest, 'wb') as f:
                 f.write(body)
             git_sync([target], f'image : remplacement de {target}')
+            self._respond(200, {'ok': True, 'path': target})
+        except Exception as e:
+            self._respond(500, {'ok': False, 'error': str(e)})
+
+    def _upload_pdf(self):
+        try:
+            qs = parse_qs(urlsplit(self.path).query)
+            target = (qs.get('target') or [''])[0]
+            if not PDF_PATH_RE.match(target):
+                return self._respond(400, {'ok': False, 'error': 'Chemin de document invalide'})
+
+            DOCUMENTS_DIR.mkdir(exist_ok=True)
+            dest = (BASE_DIR / target).resolve()
+            if dest.parent != DOCUMENTS_DIR:
+                return self._respond(400, {'ok': False, 'error': 'Emplacement de document invalide'})
+
+            length = int(self.headers.get('Content-Length', 0))
+            if length <= 0 or length > MAX_PDF_SIZE:
+                return self._respond(413, {'ok': False, 'error': 'Fichier trop volumineux (max 20 Mo)'})
+            body = self.rfile.read(length)
+            # Le fichier est servi publiquement en application/pdf : refuser
+            # tout ce qui n'est pas un PDF (HTML renommé, Word...).
+            if not body.startswith(b'%PDF-'):
+                return self._respond(400, {'ok': False, 'error': 'Ce fichier n\'est pas un PDF'})
+
+            if dest.exists():
+                shutil.copy2(dest, dest.with_suffix(dest.suffix + '.bak'))
+            with open(dest, 'wb') as f:
+                f.write(body)
+            git_sync([target], f'document : remplacement de {target}')
             self._respond(200, {'ok': True, 'path': target})
         except Exception as e:
             self._respond(500, {'ok': False, 'error': str(e)})

@@ -21,6 +21,7 @@ careers.json          ← offres d'emploi + intro RH (édité via career-admin.h
 editor.html           ← éditeur visuel de content.json + gestion des comptes
 career-admin.html     ← mini-éditeur RH des offres (careers.json)
 editor_server.py      ← serveur des deux éditeurs (python editor_server.py → port 8081)
+documents/            ← PDF publiés par le RH depuis career-admin.html (fiches de mission)
 assets/
   logo-blanc.png
   hero-bg.jpg
@@ -80,6 +81,7 @@ différente : il change à chaque visite et spammerait l'historique git.
 ## Éditeur de contenu
 - `editor.html` + `editor_server.py` forment un éditeur visuel local (WYSIWYG) pour `content.json` et les images du site — voir `python editor_server.py` (port 8081)
 - `career-admin.html`, servi par le même serveur, édite `careers.json` (offres d'emploi). Destiné au client, avec des identifiants distincts de ceux de l'éditeur principal.
+- Section « Documents PDF » de `career-admin.html` : upload via `/api/upload-careers-pdf` vers `documents/<nom>.pdf` (contenu vérifié `%PDF-`, commit auto). Chaque document a une URL publique sans extension (ex. `/fiche_mission_prospection`) assurée par une `location =` du vhost nginx : ajouter une entrée à la constante `DOCUMENTS` exige d'ajouter la `location` correspondante sur le VPS.
 - L'éditeur permet d'éditer les textes FR/EN et de visualiser/remplacer les images (fond hero, logo, photos atelier, cadres technologie, cartes services/marchés, logos partenaires confiance) via upload
 - **Important** : à chaque modification du site (nouvelle section, nouveau champ texte dans `content.json`, nouvelle image, renommage/déplacement d'un asset, changement de structure d'une liste), vérifier si `editor.html` doit être mis à jour en conséquence (nouveau champ à éditer, chemin d'image à corriger, etc.) pour qu'il reste synchronisé avec le site réel
 - Si un asset est utilisé à plusieurs endroits (ex : une image reprise dans deux sections), préférer des fichiers distincts pour que chaque usage soit modifiable indépendamment depuis l'éditeur

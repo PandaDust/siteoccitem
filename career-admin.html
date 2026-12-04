@@ -271,6 +271,10 @@ body {
 .ed-image-status.ok  { color: #7fffbf; }
 .ed-image-status.err { color: #ffa0a0; }
 
+.ed-doc-links { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.ed-doc-links a { color: var(--focus); }
+.ed-doc-missing { color: var(--muted); font-style: italic; }
+
 .ed-error {
   padding: 48px 24px;
   text-align: center;
@@ -401,6 +405,76 @@ async function onImageFileChosen(e) {
     statusEl.textContent = '✓ remplacée';
     statusEl.className = 'ed-image-status ok';
     setTimeout(() => { statusEl.textContent = ''; statusEl.className = 'ed-image-status'; }, 2500);
+  } catch (err) {
+    statusEl.textContent = '✗ ' + err.message;
+    statusEl.className = 'ed-image-status err';
+  } finally {
+    input.value = '';
+  }
+}
+
+// Documents PDF publiés à une adresse fixe. `url` doit correspondre à une
+// location du vhost nginx qui sert `file` : ajouter un document ici sans la
+// location associée le rendrait inaccessible au public.
+const DOCUMENTS = [
+  {
+    label: 'fiche de mission — prospection',
+    file: 'documents/fiche_mission_prospection.pdf',
+    url: '/fiche_mission_prospection'
+  }
+];
+
+function DocField(doc, i) {
+  const publicUrl = location.origin.replace(/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/, 'https://occitem.com') + doc.url;
+  return `<div class="ed-field">
+    <label class="ed-label">${doc.label}</label>
+    <div class="ed-image" data-doc-index="${i}">
+      <div class="ed-doc-links">
+        <span>Adresse publique : <a href="${publicUrl}" target="_blank" rel="noopener">${publicUrl}</a></span>
+        <span class="ed-doc-current"></span>
+      </div>
+      <div class="ed-image-actions">
+        <button type="button" class="btn-add" onclick="this.closest('.ed-image').querySelector('input[type=file]').click()">Remplacer le PDF</button>
+        <span class="ed-image-status"></span>
+      </div>
+      <input type="file" accept="application/pdf,.pdf" style="display:none" onchange="onPdfFileChosen(event)">
+    </div>
+  </div>`;
+}
+
+async function refreshDocStatus(wrapper) {
+  const doc = DOCUMENTS[+wrapper.dataset.docIndex];
+  const el = wrapper.querySelector('.ed-doc-current');
+  try {
+    const r = await fetch(doc.file, { method: 'HEAD', cache: 'no-store' });
+    el.innerHTML = r.ok
+      ? `<a href="${doc.file}?v=${Date.now()}" target="_blank" rel="noopener">Voir le PDF actuel</a>`
+      : '<span class="ed-doc-missing">Aucun PDF en ligne pour l\'instant</span>';
+  } catch {
+    el.textContent = '';
+  }
+}
+
+async function onPdfFileChosen(e) {
+  const input = e.target;
+  const wrapper = input.closest('.ed-image');
+  const doc = DOCUMENTS[+wrapper.dataset.docIndex];
+  const file = input.files[0];
+  if (!file) return;
+  const statusEl = wrapper.querySelector('.ed-image-status');
+  statusEl.textContent = '↻ envoi…';
+  statusEl.className = 'ed-image-status';
+  try {
+    const r = await fetch(`api/upload-careers-pdf?target=${encodeURIComponent(doc.file)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/pdf' },
+      body: file
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'Erreur serveur');
+    statusEl.textContent = '✓ PDF en ligne (visible d\'ici 2 min)';
+    statusEl.className = 'ed-image-status ok';
+    refreshDocStatus(wrapper);
   } catch (err) {
     statusEl.textContent = '✗ ' + err.message;
     statusEl.className = 'ed-image-status err';
@@ -544,9 +618,17 @@ function renderOffers() {
   `);
 }
 
+function renderDocuments() {
+  return section('documents', 'Documents PDF', `
+    ${DOCUMENTS.map(DocField).join('')}
+    <p class="ed-note">Le PDF est publié dès l'envoi, sans passer par « Sauvegarder ». L'adresse publique ne change jamais : on peut la donner aux candidats ou l'imprimer.</p>
+  `);
+}
+
 function render() {
   const root = document.getElementById('editor-root');
-  root.innerHTML = [renderIntro(), renderSettings(), renderOffers()].join('');
+  root.innerHTML = [renderIntro(), renderSettings(), renderOffers(), renderDocuments()].join('');
+  root.querySelectorAll('[data-doc-index]').forEach(refreshDocStatus);
 
   root.querySelectorAll('[data-path]').forEach(el => {
     el.innerText = String(getVal(el.dataset.path) ?? '');
