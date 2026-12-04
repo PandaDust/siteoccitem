@@ -132,6 +132,12 @@ ne jamais les écrire dans le dépôt.
   Le bloc `/admin/` doit rester en `location ^~` : sans le `^~`, les `location` regex
   (`\.json$`, images) l'emportent sur le préfixe et nginx cherche les fichiers dans
   `<racine>/admin/`, qui n'existe pas — les éditeurs s'ouvrent alors sans aucune donnée.
+- **Redirections** : `/editor.html` et `/career-admin.html` (racine) renvoient en 301 vers leur
+  version `/admin/`. Servis en statique à la racine, ils appelleraient `/api/...` hors proxy
+  (404 HTML, « Unexpected token '<' » côté éditeur).
+- **Documents PDF** : `location = /fiche_mission_prospection` sert `documents/fiche_mission_prospection.pdf`
+  (`default_type application/pdf`, en-têtes de sécurité redéclarés car un `add_header` local
+  annule l'héritage de ceux du `server`).
 - **Blocages** : `/.git`, `*.py`, `*.bak`, `_ressources` renvoient 404, sur le vhost public
   **et** dans le bloc `/admin/`. Le second n'est pas redondant : `_check_auth` laisse passer
   sans authentification tout chemin absent de ses listes, donc `/admin/.git/config` fuiterait
